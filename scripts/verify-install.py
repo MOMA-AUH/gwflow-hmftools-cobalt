@@ -16,6 +16,11 @@ record_path, = Path(sys.prefix, "conda-meta").glob(f"{package}-*.json")
 record = json.loads(record_path.read_text())
 url = urlparse(record["url"])
 digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+shared, = Path(sys.prefix, "conda-meta").glob("gwflow-genomics-*.json")
+shared_record = json.loads(shared.read_text())
+if (shared_record["version"], shared_record["build"]) != ("0.1.0", "py_0"):
+    sys.exit("Expected gwflow-genomics=0.1.0=py_0")
+print(shared_record["fn"], shared_record["sha256"])
 expected_manifest = {}
 if os.environ.get("IMAGE_REF"):
     expected_manifest["runtime"] = {

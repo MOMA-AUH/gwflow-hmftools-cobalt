@@ -3,9 +3,12 @@ from pathlib import Path
 
 
 @dataclass(frozen=True)
-class TextInput:
-    path: str | Path
+class CobaltReference:
+    """Uncompressed GRCh38 GC and mappability profile."""
+
+    gc_profile: str | Path
+    genome_version: int
 
     def __post_init__(self):
-        if not isinstance(self.path, (str, Path)) or not Path(self.path).name:
-            raise ValueError("Provide a text file path")
+        if type(self.genome_version) is not int or self.genome_version != 38:
+            raise ValueError("COBALT requires genome_version=38")

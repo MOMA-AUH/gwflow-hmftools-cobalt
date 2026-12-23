@@ -1,6 +1,8 @@
-from .inputs import TextInput
-from .parameters import CountParameters
-from .resources import Resources
-from .task import count_lines
+"""One COBALT Task per matched tumor and normal pair."""
 
-__all__ = ["TextInput", "CountParameters", "Resources", "count_lines"]
+from gwflow_genomics import BamSample
+
+from .inputs import CobaltReference
+from .task import cobalt
+
+__all__ = ["BamSample", "CobaltReference", "cobalt"]

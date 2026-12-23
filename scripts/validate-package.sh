@@ -22,6 +22,9 @@ if [[ "$mode" == channel ]]; then
     cmp "$CONDA_PKGS_DIRS/$filename.conda" "$package"
 else
     test "$mode" = local
+    if [[ -n "${GWFLOW_LOCAL_CHANNEL:-}" ]]; then
+        channels=(-c "file://$GWFLOW_LOCAL_CHANNEL" "${channels[@]}")
+    fi
     mkdir -p "$work/channel/noarch"
     cp "$package" "$work/channel/noarch/"
     conda index "$work/channel"
