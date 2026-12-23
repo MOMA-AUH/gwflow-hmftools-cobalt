@@ -1,13 +1,16 @@
 import json
 import shlex
+from collections.abc import Mapping
 from importlib.resources import files
 from pathlib import Path
 
 from gwflow import Task, task_template
+from gwflow_genomics import BamSample
 
-from .inputs import TextInput
-from .parameters import CountParameters
-from .resources import Resources
+from .inputs import CobaltReference
+from .resources import job_budget
+
+_PREFIX = "/opt/conda/envs/runtime"
 
 
 def _image(path):
@@ -22,39 +25,55 @@ def _image(path):
     return manifest["runtime"]["registry_ref"]
 
 
+def _command(tumor, normal, cores, heap_mib):
+    run = ["micromamba", "run", "-p", _PREFIX]
+    # Include the checks in the command so changing them invalidates reuse.
+    checks = files(__package__).joinpath("preflight.py").read_text()
+    preflight = shlex.join([*run, "python", "-Ic", checks, tumor, normal])
+    process = shlex.join([
+        *run, "cobalt", f"-Xmx{heap_mib}m",
+        "-tumor", tumor, "-tumor_bam", "tumor.bam",
+        "-reference", normal, "-reference_bam", "normal.bam",
+        "-gc_profile", "gc_profile.cnp", "-ref_genome_version", "38",
+        "-threads", str(cores), "-output_dir", "./",
+    ])
+    return f"{preflight} && {process}"
+
+
 @task_template
-def count_lines(
-    *,
-    text: TextInput,
-    parameters: CountParameters,
-    resources: Resources = Resources(),
-    image: str | Path | None = None,
-) -> Task:
-    """Retain the number of UTF-8 lines meeting the requested length."""
-    if not isinstance(text, TextInput) or not isinstance(parameters, CountParameters):
-        raise TypeError("Expected TextInput and CountParameters")
-    if not isinstance(resources, Resources):
-        raise TypeError("Expected Resources")
-    task = Task(inputs=[text.path])
-    target = task.target(
-        "count",
-        inputs=[text.path],
-        stage_as={"input.txt": text.path},
-        outputs=["count.txt"],
-        cores=1,
-        memory=resources.memory,
-        walltime=resources.walltime,
-        image=_image(image),
-    )
-    # Include the computation and its effective arguments in the tracked command.
-    program = (
-        "import sys\n"
-        "minimum = int(sys.argv[1])\n"
-        "with open('input.txt', encoding='utf-8') as lines:\n"
-        "    print(sum(len(line.rstrip('\\n')) >= minimum for line in lines))"
-    )
-    command = ["micromamba", "run", "-p", "/opt/conda/envs/runtime",
-               "python", "-Ic", program, str(parameters.minimum_length)]
-    target << shlex.join(command) + " > count.txt"
-    task.retain("count", source=target.output("count.txt"), path="count.txt")
+def cobalt(*, tumor: BamSample, normal: BamSample, reference: CobaltReference,
+           resources: Mapping, image: str | Path | None = None) -> Task:
+    """Calculate read-depth ratios and segments for paired tumor and normal WGS."""
+    if not isinstance(tumor, BamSample) or not isinstance(normal, BamSample):
+        raise TypeError("tumor and normal must each be a BamSample")
+    if not isinstance(reference, CobaltReference):
+        raise TypeError("reference must be a CobaltReference")
+    if tumor.sample_name == normal.sample_name:
+        raise ValueError("tumor and normal must have distinct sample names")
+    options, heap_mib = job_budget(resources)
+    outputs = {
+        "read_depth_ratios": f"{tumor.sample_name}.cobalt.ratio.tsv.gz",
+        "tumor_segments": f"{tumor.sample_name}.cobalt.ratio.pcf",
+        "normal_segments": f"{normal.sample_name}.cobalt.ratio.pcf",
+        "tumor_gc_medians": f"{tumor.sample_name}.cobalt.gc.median.tsv",
+        "normal_gc_medians": f"{normal.sample_name}.cobalt.gc.median.tsv",
+        "normal_ratio_medians": f"{normal.sample_name}.cobalt.ratio.median.tsv",
+        "version": "cobalt.version",
+    }
+    for key, filename in outputs.items():
+        if len(filename.encode()) > 255:
+            raise ValueError(f"{key} filename exceeds 255 bytes: {filename!r}")
+    staged = {
+        "tumor.bam": tumor.bam,
+        "tumor.bam.bai": tumor.bai,
+        "normal.bam": normal.bam,
+        "normal.bam.bai": normal.bai,
+        "gc_profile.cnp": reference.gc_profile,
+    }
+    task = Task(inputs=list(staged.values()))
+    target = task.target("process", inputs=task.inputs, stage_as=staged,
+                         outputs=list(outputs.values()), image=_image(image), **options)
+    target << _command(tumor.sample_name, normal.sample_name, options["cores"], heap_mib)
+    for key, filename in outputs.items():
+        task.retain(key, source=target.output(filename), path=filename)
     return task

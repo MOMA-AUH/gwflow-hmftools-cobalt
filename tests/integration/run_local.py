@@ -1,8 +1,11 @@
 """Exercise the same workflow a user runs, against a fresh Conda installation."""
 
 import argparse
+import csv
+import gzip
 import hashlib
 import json
+import math
 import os
 import platform
 import shutil
@@ -17,7 +20,14 @@ from gwf.backends.local import get_socket_path
 
 ROOT = Path(__file__).resolve().parents[2]
 GWFLOW = Path(sys.prefix, "bin", "gwflow")
-TASK = "summary__example"
+TASK = "cobalt__example"
+
+
+def container(work, image, *args):
+    return subprocess.check_output([
+        "apptainer", "exec", "--cleanenv", "--bind", f"{work}:/fixture", "--pwd", "/fixture",
+        str(image), "micromamba", "run", "-p", "/opt/conda/envs/runtime", *args,
+    ], text=True)
 
 
 def gwflow(*args):
@@ -30,28 +40,46 @@ def status():
     return row
 
 
+def check_results(results):
+    # These content checks apply only to the synthetic example.
+    for name in ("Case-T.cobalt.ratio.pcf", "Case-N.cobalt.ratio.pcf",
+                 "Case-T.cobalt.gc.median.tsv", "Case-N.cobalt.gc.median.tsv",
+                 "Case-N.cobalt.ratio.median.tsv"):
+        assert len((results / name).read_text().splitlines()) > 1, name
+    assert "version=3.0" in (results / "cobalt.version").read_text().splitlines()
+    with gzip.open(results / "Case-T.cobalt.ratio.tsv.gz", "rt") as stream:
+        rows = csv.DictReader(stream, delimiter="\t")
+        for row in rows:
+            ratios = float(row["referenceGCRatio"]), float(row["tumorGCRatio"])
+            if all(math.isfinite(value) and value > 0 for value in ratios):
+                return
+    raise AssertionError("No window has finite, positive ratios in both samples")
+
+
 def exercise(work):
-    def run(expected):
+    def run():
         gwflow("run", TASK)
         gwflow("wait", TASK, "--interval", "1", "--timeout", "600")
-        assert (work / "results/summary/count.txt").read_text() == f"{expected}\n"
+        check_results(work / "results/cobalt")
         row = status()
         assert row["next_action"] == "reuse" and row["attempt_id"], row
         return row["attempt_id"]
 
-    first = run(2)
+    first = run()
     gwflow("clean", TASK, "--delete")
     assert status()["next_action"] == "reuse"
-    assert run(2) == first
-    (work / "profile.toml").write_text("[count]\nminimum_length = 2\n")
+    assert run() == first
+    profile = work / "profile.toml"
+    profile.write_text(profile.read_text().replace("cores = 1", "cores = 2"))
     assert status()["next_action"] == "run"
-    second = run(1)
+    second = run()
     assert first != second
     return {"initial_attempt": first, "changed_attempt": second}
 
 
 def setup(work, image):
-    for name in ("workflow.py", "profile.toml", "lines.txt"):
+    container(work, image, "python", "-Ic", (ROOT / "example/prepare.py").read_text())
+    for name in ("workflow.py", "profile.toml"):
         shutil.copy(ROOT / "example" / name, work)
     package = files("gwflow_hmftools_cobalt")
     assert Path(package).resolve().is_relative_to(Path(sys.prefix).resolve())
@@ -63,6 +91,7 @@ def setup(work, image):
     return {
         "gwflow": version("gwflow"),
         "package": version("gwflow-hmftools-cobalt"),
+        "genomics": version("gwflow-genomics"),
         "sif_sha256": sha,
         "image_registry_ref": manifest.get("runtime", {}).get("registry_ref"),
     }

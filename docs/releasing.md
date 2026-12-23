@@ -2,6 +2,8 @@
 
 The version in `pyproject.toml` sets the package version and its matching release tag. The release workflow starts when GitHub receives that protected tag.
 
+Before tagging, verify that `MOMA-AUH::gwflow-genomics=0.1.0=py_0` is published. Ordinary CI builds this dependency from the commit pinned in `ci.yml`. Release builds and public channel tests require the published package. Leave `GWFLOW_LOCAL_CHANNEL` unset for release builds.
+
 ## Prepare access
 
 Enable Actions for the repository. Keep the default workflow token read-only. Protect the default branch and require the GitHub Actions check named `gwflow-ci`. Apply the update and deletion rules to `v*` tags. Grant tag creation only to authorized maintainers through the organization's release process.
@@ -10,7 +12,7 @@ Give GitHub Actions in this repository access to the GHCR package `gwflow-hmftoo
 
 Configure the GitHub environment `anaconda-release` to allow deployments only from tags matching `v*`. Store `ANACONDA_API_TOKEN` as a GitHub Actions environment secret. Give the token upload access for the workflow package in the MOMA-AUH Anaconda.org channel. The Conda upload job uses the environment and reads the environment secret. The release notes job requests `contents: write`.
 
-The hosted Ubuntu jobs install native x86-64 Apptainer. They need access to GitHub, GHCR, Docker Hub, and the Conda channels. They use synthetic text input. Each worker process uses a SIF file staged on its host.
+The hosted Ubuntu jobs install native x86-64 Apptainer. They need access to GitHub, GHCR, Docker Hub, and the Conda channels. They generate two synthetic indexed BAMs and a GC profile. Each worker process uses a SIF file staged on its host.
 
 ## Check the version before preparing a release
 
