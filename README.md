@@ -6,7 +6,7 @@ ratios and segments and retains seven files.
 
 ## Use in a Workflow
 
-Use Python 3.12, gwflow 1.1.0 or later in the 1.x series, and exactly
+Use Python 3.12, gwflow 1.2.1 or later in the 1.x series, and exactly
 `gwflow-genomics=0.1.0=py_0`. This package re-exports its `BamSample` class.
 
 Development builds require an absolute local Apptainer SIF path in `image=`.
@@ -92,7 +92,7 @@ conda index "$GWFLOW_LOCAL_CHANNEL"
 python scripts/runtime_image.py ci "$scratch/image"
 bash scripts/build-package.sh "$scratch/package"
 bash scripts/validate-package.sh "$scratch"/package/*.conda \
-  "$scratch/image/runtime.sif" "$scratch/test" 1.1.0
+  "$scratch/image/runtime.sif" "$scratch/test" 1.2.1
 ```
 
 The test generates [synthetic paired inputs](example/prepare.py),
